@@ -1,0 +1,49 @@
+name: Verify sample
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Python 3.12 on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install pinned dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Test platform and coordination offline
+        run: python -B -m unittest discover -s tests -v
+      - name: Run offline demonstration
+        run: python -B -m avatar_sample.demo
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Export API schema
+        run: python -B -m mini_platform schema --output .local/openapi.json
+      - name: Generate frontend API types
+        working-directory: web
+        run: npm run types
+      - name: Check API type drift
+        run: git diff --exit-code -- web/src/generated.ts
+      - name: Type-check and build web app
+        working-directory: web
+        run: npm run build
